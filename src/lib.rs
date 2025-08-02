@@ -26,24 +26,24 @@ struct AstPrinter;
 
 impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
     fn visit_assign_expr(&mut self, _expr: &Expr, name: &Token, value: &Expr) -> Result<String, Infallible> {
-        Ok(format!("(= {} {})", name.lexeme, value.accept(self).unwrap()))
+        Ok(format!("(= {} {})", name.lexeme, self.evaluate(value)))
     }
     fn visit_binary_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
-        Ok(format!("({} {} {})", operator.lexeme, left.accept(self).unwrap(), right.accept(self).unwrap()))
+        Ok(format!("({} {} {})", operator.lexeme, self.evaluate(left), self.evaluate(right)))
     }
     fn visit_call_expr(&mut self, _expr: &Expr, callee: &Expr, _paren: &Token, arguments: &[Expr]) -> Result<String, Infallible> {
-        let mut builder = format!("(call {}", callee.accept(self).unwrap());
+        let mut builder = format!("(call {}", self.evaluate(callee));
         for arg in arguments {
-            builder.push_str(&format!(" {}", arg.accept(self).unwrap()));
+            builder.push_str(&format!(" {}", self.evaluate(arg)));
         }
         builder.push(')');
         Ok(builder)
     }
     fn visit_get_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token) -> Result<String, Infallible> {
-        Ok(format!("(. {} {})", object.accept(self).unwrap(), name.lexeme))
+        Ok(format!("(. {} {})", self.evaluate(object), name.lexeme))
     }
     fn visit_grouping_expr(&mut self, _expr: &Expr, expression: &Expr) -> Result<String, Infallible> {
-        Ok(format!("(group {})", expression.accept(self).unwrap()))
+        Ok(format!("(group {})", self.evaluate(expression)))
     }
     fn visit_literal_expr(&mut self, _expr: &Expr, value: &LiteralValue) -> Result<String, Infallible> {
         Ok(match value {
@@ -53,19 +53,25 @@ impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
         })
     }
     fn visit_logical_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
-        Ok(format!("({} {} {})", operator.lexeme, left.accept(self).unwrap(), right.accept(self).unwrap()))
+        Ok(format!("({} {} {})", operator.lexeme, self.evaluate(left), self.evaluate(right)))
     }
     fn visit_set_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token, value: &Expr) -> Result<String, Infallible> {
-        Ok(format!("(= (. {} {}) {})", object.accept(self).unwrap(), name.lexeme, value.accept(self).unwrap()))
+        Ok(format!("(= (. {} {}) {})", self.evaluate(object), name.lexeme, self.evaluate(value)))
     }
     fn visit_this_expr(&mut self, _expr: &Expr, _keyword: &Token) -> Result<String, Infallible> {
         Ok("this".to_string())
     }
     fn visit_unary_expr(&mut self, _expr: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
-        Ok(format!("({} {})", operator.lexeme, right.accept(self).unwrap()))
+        Ok(format!("({} {})", operator.lexeme, self.evaluate(right)))
     }
     fn visit_variable_expr(&mut self, _expr: &Expr, name: &Token) -> Result<String, Infallible> {
         Ok(name.lexeme.clone())
+    }
+}
+
+impl AstPrinter {
+    fn evaluate(&mut self, expr: &Expr) -> String {
+        expr.accept(self).unwrap()
     }
 }
 
@@ -123,7 +129,6 @@ impl Runner {
         match expression.accept(&mut printer) {
             Ok(s_expression) => println!("{}", s_expression),
             Err(_) => {
-                 // This path is infallible, so this should not happen.
                 self.had_error = true;
                 eprintln!("Internal Error: AST printing failed.");
             }
@@ -157,7 +162,6 @@ impl Runner {
         }
 
         let mut interpreter = Interpreter::new();
-        // The resolver is not needed for single expression evaluation
         match interpreter.evaluate_single_expression(&expression) {
             Ok(value) => {
                 println!("{}", value);
