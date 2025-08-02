@@ -62,9 +62,23 @@ impl Parser {
     fn statement(&mut self) -> Result<Stmt, ParseError> {
         if self.match_types(&[TokenType::Print]) {
             self.print_statement()
+        } else if self.match_types(&[TokenType::LeftBrace]) {
+            Ok(Stmt::Block { statements: self.block()? })
         } else {
             self.expression_statement()
         }
+    }
+
+    // Method to parse a block
+    fn block(&mut self) -> Result<Vec<Stmt>, ParseError> {
+        let mut statements = Vec::new();
+
+        while !self.check(TokenType::RightBrace) && !self.is_at_end() {
+            statements.push(self.declaration()?);
+        }
+
+        self.consume(TokenType::RightBrace, "Expect '}' after block.")?;
+        Ok(statements)
     }
 
     /// printStmt → "print" expression ";" ;

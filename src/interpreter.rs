@@ -4,15 +4,38 @@ use crate::error::RuntimeError;
 use crate::token::{LiteralValue, Token, TokenType};
 use crate::value::LoxValue;
 
+use std::rc::Rc;
+use std::cell::RefCell;
+
 pub struct Interpreter {
-    environment: Environment,
+    environment: Rc<RefCell<Environment>>,
 }
 
 impl Interpreter {
     pub fn new() -> Self {
         Interpreter {
-            environment: Environment::new(),
+            environment: Rc::new(RefCell::new(Environment::new())),
         }
+    }
+
+    // Method for executing a block in a new scope.
+    pub fn execute_block(
+        &mut self,
+        statements: &[Stmt],
+        environment: Rc<RefCell<Environment>>,
+    ) -> Result<(), RuntimeError> {
+        let previous = self.environment.clone();
+        self.environment = environment;
+
+        let result = (|| {
+            for statement in statements {
+                self.execute(statement)?;
+            }
+            Ok(())
+        })();
+
+        self.environment = previous; // Restore the previous environment
+        result
     }
 
     /// The main entry point for executing a list of statements.
@@ -26,7 +49,7 @@ impl Interpreter {
     pub fn evaluate_single_expression(&mut self, expression: &Expr) -> Result<LoxValue, RuntimeError> {
         self.evaluate(expression)
     }
-        
+
     /// Helper that dispatches to the correct statement execution method.
     fn execute(&mut self, stmt: &Stmt) -> Result<(), RuntimeError> {
         stmt.accept(self)
@@ -41,6 +64,12 @@ impl Interpreter {
 // Implementation for executing statements.
 // Returns `Ok(())` on success, as statements don't produce values.
 impl StmtVisitor<()> for Interpreter {
+    fn visit_block_stmt(&mut self, statements: &[Stmt]) -> Result<(), RuntimeError> {
+        // Create a new environment enclosed by the current one.
+        let new_env = Rc::new(RefCell::new(Environment::new_enclosed(&self.environment)));
+        self.execute_block(statements, new_env)
+    }
+
     fn visit_expression_stmt(&mut self, expression: &Expr) -> Result<(), RuntimeError> {
         self.evaluate(expression)?;
         Ok(())
@@ -61,7 +90,7 @@ impl StmtVisitor<()> for Interpreter {
             Some(expr) => self.evaluate(expr)?,
             None => LoxValue::Nil,
         };
-        self.environment.define(name.lexeme.clone(), value);
+        self.environment.borrow_mut().define(name.lexeme.clone(), value);
         Ok(())
     }
 }
@@ -69,12 +98,12 @@ impl StmtVisitor<()> for Interpreter {
 // Implementation for evaluating expressions.
 impl ExprVisitor<LoxValue> for Interpreter {
     fn visit_variable_expr(&mut self, name: &Token) -> Result<LoxValue, RuntimeError> {
-        self.environment.get(name)
+        self.environment.borrow().get(name)
     }
 
     fn visit_assign_expr(&mut self, name: &Token, value: &Expr) -> Result<LoxValue, RuntimeError> {
         let value = self.evaluate(value)?;
-        self.environment.assign(name, value.clone())?;
+        self.environment.borrow_mut().assign(name, value.clone())?;
         Ok(value)
     }
 

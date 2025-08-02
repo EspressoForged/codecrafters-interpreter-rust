@@ -16,6 +16,7 @@ pub trait Visitor<T> {
 
 // The visitor trait for statements.
 pub trait StmtVisitor<T> {
+    fn visit_block_stmt(&mut self, statements: &[Stmt]) -> Result<T, RuntimeError>;
     fn visit_expression_stmt(&mut self, expression: &Expr) -> Result<T, RuntimeError>;
     fn visit_print_stmt(&mut self, expression: &Expr) -> Result<T, RuntimeError>;
     fn visit_var_stmt(&mut self, name: &Token, initializer: &Option<Expr>) -> Result<T, RuntimeError>;
@@ -24,6 +25,7 @@ pub trait StmtVisitor<T> {
 // The statement enum.
 #[derive(Debug)]
 pub enum Stmt {
+    Block { statements: Vec<Stmt> },
     Expression(Expr),
     Print(Expr),
     Var {
@@ -35,6 +37,7 @@ pub enum Stmt {
 impl Stmt {
     pub fn accept<T>(&self, visitor: &mut impl StmtVisitor<T>) -> Result<T, RuntimeError> {
         match self {
+            Stmt::Block { statements } => visitor.visit_block_stmt(statements),
             Stmt::Expression(expr) => visitor.visit_expression_stmt(expr),
             Stmt::Print(expr) => visitor.visit_print_stmt(expr),
             Stmt::Var { name, initializer } => visitor.visit_var_stmt(name, initializer),

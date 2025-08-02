@@ -8,12 +8,21 @@ use std::rc::Rc;
 
 #[derive(Debug, Default)]
 pub struct Environment {
+    enclosing: Option<Rc<RefCell<Environment>>>,
     values: HashMap<String, LoxValue>,
 }
 
 impl Environment {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a new, nested (local) environment.
+    pub fn new_enclosed(enclosing: &Rc<RefCell<Environment>>) -> Self {
+        Environment {
+            enclosing: Some(Rc::clone(enclosing)),
+            values: HashMap::new(),
+        }
     }
 
     /// Defines a new variable or re-assigns an existing one in the current scope.
@@ -27,6 +36,10 @@ impl Environment {
             return Ok(value.clone());
         }
 
+        if let Some(enclosing) = &self.enclosing {
+            return enclosing.borrow().get(name); // Recurse
+        }
+
         Err(RuntimeError::new(name, &format!("Undefined variable '{}'.", name.lexeme)))
     }
 
@@ -35,6 +48,10 @@ impl Environment {
         if self.values.contains_key(&name.lexeme) {
             self.values.insert(name.lexeme.clone(), value);
             return Ok(());
+        }
+        
+        if let Some(enclosing) = &self.enclosing {
+            return enclosing.borrow_mut().assign(name, value); // Recurse
         }
 
         Err(RuntimeError::new(name, &format!("Undefined variable '{}'.", name.lexeme)))

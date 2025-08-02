@@ -9,8 +9,7 @@ mod scanner;
 mod token;
 mod value;
 
-use ast::{Expr, Stmt, Visitor};
-use environment::Environment;
+use ast::{Expr, Visitor};
 use token::{LiteralValue, Token};
 
 use crate::error::RuntimeError;
