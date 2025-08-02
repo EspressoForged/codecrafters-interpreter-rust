@@ -1,24 +1,31 @@
 // src/lib.rs
 
+mod ast;
 mod error;
+mod interpreter;
+mod parser;
 mod scanner;
 mod token;
-mod ast;
-mod parser;
+mod value;
 
 use ast::{Expr, Visitor};
 use token::{LiteralValue, Token};
+
+use crate::error::RuntimeError;
 
 // For now, the Runner just orchestrates scanning.
 // It will grow as we add more stages.
 pub struct Runner {
     had_error: bool,
-    // No had_runtime_error needed yet
+    had_runtime_error: bool,
 }
 
 impl Runner {
     pub fn new() -> Self {
-        Self { had_error: false }
+        Self {
+            had_error: false,
+            had_runtime_error: false,
+        }
     }
 
     pub fn run_tokenize(&mut self, source: &str) {
@@ -45,7 +52,7 @@ impl Runner {
     
     // This can be a no-op for now
     pub fn had_runtime_error(&self) -> bool {
-        false
+        self.had_runtime_error
     }
 
     // Stubs for commands we aren't implementing yet
@@ -82,7 +89,54 @@ impl Runner {
         }
     }
 
-    pub fn run_evaluate(&mut self, _source: &str) { panic!("Evaluation not implemented"); }
+    pub fn run_evaluate(&mut self, source: &str) {
+        // Stage 1: Scan
+        let scanner = crate::scanner::Scanner::new(source);
+        let (tokens, scan_errors) = scanner.scan_tokens();
+
+        // Handle scanning errors.
+        if !scan_errors.is_empty() {
+            self.had_error = true;
+            for err in scan_errors {
+                eprintln!("{}", err);
+            }
+            // Don't proceed to parsing if the token stream is unreliable.
+            return;
+        }
+
+        // Stage 2: Parse
+        let mut parser = crate::parser::Parser::new(tokens);
+        let expression = match parser.parse() {
+            Ok(expr) => expr,
+            Err(parse_error) => {
+                self.had_error = true;
+                eprintln!("{}", parse_error);
+                return;
+            }
+        };
+
+        // A safety check. If the parser reported an error (which it does via Err),
+        // we should have returned. But this makes it explicit that we don't
+        // interpret code that has static errors.
+        if self.had_error {
+            return;
+        }
+
+        // Stage 3: Interpret
+        let mut interpreter = crate::interpreter::Interpreter::new();
+        match interpreter.interpret(&expression) {
+            Ok(value) => {
+                // On successful interpretation, print the final value to stdout.
+                println!("{}", value);
+            }
+            Err(runtime_error) => {
+                // On a runtime error, set the specific flag and report to stderr.
+                self.had_runtime_error = true;
+                eprintln!("{}", runtime_error);
+            }
+        }
+    }    
+
     pub fn run_file(&mut self, _source: &str) { panic!("Running not implemented"); }
 }
 
@@ -90,15 +144,15 @@ struct AstPrinter;
 
 impl Visitor<String> for AstPrinter {
     // The visit methods recursively build the S-expression string.
-    fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, error::ParseError> {
+    fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("({} {} {})", operator.lexeme, left.accept(self)?, right.accept(self)?))
     }
 
-    fn visit_grouping_expr(&mut self, expression: &Expr) -> Result<String, error::ParseError> {
+    fn visit_grouping_expr(&mut self, expression: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("(group {})", expression.accept(self)?))
     }
 
-    fn visit_literal_expr(&mut self, value: &LiteralValue) -> Result<String, error::ParseError> {
+    fn visit_literal_expr(&mut self, value: &LiteralValue) -> Result<String, RuntimeError> {
         Ok(match value {
             // Special case for Nil to print "nil" for the AST
             LiteralValue::Null => "nil".to_string(), 
@@ -108,8 +162,8 @@ impl Visitor<String> for AstPrinter {
             _ => value.to_string(),
         })
     }
-    
-    fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<String, error::ParseError> {
+
+    fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("({} {})", operator.lexeme, right.accept(self)?))
     }
 }

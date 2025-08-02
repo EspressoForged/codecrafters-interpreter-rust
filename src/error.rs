@@ -35,3 +35,19 @@ impl ParseError {
         }
     }
 }
+
+#[derive(Debug, Error)]
+#[error("{message}\n[line {line}]")]
+pub struct RuntimeError {
+    pub message: String,
+    pub line: usize,
+}
+
+impl RuntimeError {
+    pub fn new(token: &Token, message: &str) -> Self {
+        RuntimeError {
+            message: message.to_string(),
+            line: token.line,
+        }
+    }
+}
