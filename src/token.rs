@@ -1,7 +1,7 @@
 use std::fmt;
 
 /// Represents the type of a Lox token.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TokenType {
     // Single-character tokens.
     LeftParen, RightParen, LeftBrace, RightBrace,
@@ -23,7 +23,7 @@ pub enum TokenType {
     Eof,
 }
 
-// CORRECTED: Manually implement Display to produce the required format.
+// Implement Display to produce the required format.
 impl fmt::Display for TokenType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
@@ -76,6 +76,7 @@ impl fmt::Display for TokenType {
 pub enum LiteralValue {
     String(String),
     Number(f64),
+    Boolean(bool),
     Null,
 }
 
@@ -90,6 +91,7 @@ impl fmt::Display for LiteralValue {
                     write!(f, "{}", n)
                 }
             }
+            LiteralValue::Boolean(b) => write!(f, "{}", b),
             LiteralValue::Null => write!(f, "null"),
         }
     }
@@ -117,7 +119,6 @@ impl Token {
 
 impl fmt::Display for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Now uses the custom Display impl for TokenType.
         write!(f, "{} {} {}", self.token_type, self.lexeme, self.literal)
     }
 }

@@ -1,6 +1,8 @@
 // src/error.rs
 use thiserror::Error;
 
+use crate::token::Token;
+
 #[derive(Debug, Error)]
 pub enum LexicalError {
     #[error("[line {line}] Error: Unexpected character: {character}")]
@@ -8,4 +10,28 @@ pub enum LexicalError {
     
     #[error("[line {line}] Error: Unterminated string.")]
     UnterminatedString { line: usize },
+}
+
+#[derive(Debug, Error)]
+#[error("[line {line}] Error at '{lexeme}': {message}")]
+pub struct ParseError {
+    pub line: usize,
+    pub lexeme: String,
+    pub message: String,
+}
+
+impl ParseError {
+    pub fn new(token: &Token, message: &str) -> Self {
+        let lexeme = if token.token_type == crate::token::TokenType::Eof {
+            "end".to_string()
+        } else {
+            token.lexeme.clone()
+        };
+        
+        ParseError {
+            line: token.line,
+            lexeme,
+            message: message.to_string(),
+        }
+    }
 }

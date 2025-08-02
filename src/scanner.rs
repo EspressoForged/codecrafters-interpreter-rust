@@ -2,8 +2,6 @@ use crate::error::LexicalError;
 use crate::token::{LiteralValue, Token, TokenType};
 use phf::phf_map;
 
-// Using a Perfect Hash Function (phf) map provides the fastest possible
-// lookup for keywords at compile time with zero runtime overhead for hashing.
 static KEYWORDS: phf::Map<&'static str, TokenType> = phf_map! {
     "and" => TokenType::And,
     "class" => TokenType::Class,
