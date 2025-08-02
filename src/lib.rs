@@ -199,6 +199,10 @@ impl Visitor<String> for AstPrinter {
         })
     }
 
+    fn visit_logical_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
+        Ok(format!("({} {} {})", operator.lexeme, left.accept(self)?, right.accept(self)?))
+    }    
+
     fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("({} {})", operator.lexeme, right.accept(self)?))
     }
