@@ -29,13 +29,26 @@ impl Parser {
     // Grammar Rules (Statements)
 
     fn declaration(&mut self) -> Result<Stmt, ParseError> {
-        if self.match_types(&[TokenType::Fun]) {
+        if self.match_types(&[TokenType::Class]) {
+            self.class_declaration()
+        } else if self.match_types(&[TokenType::Fun]) {
             self.function("function")
         } else if self.match_types(&[TokenType::Var]) {
             self.var_declaration()
         } else {
             self.statement()
         }
+    }
+
+    fn class_declaration(&mut self) -> Result<Stmt, ParseError> {
+        let name = self.consume(TokenType::Identifier, "Expect class name.")?.clone();
+        self.consume(TokenType::LeftBrace, "Expect '{' before class body.")?;
+        let mut methods = Vec::new();
+        while !self.check(TokenType::RightBrace) && !self.is_at_end() {
+            methods.push(self.function("method")?);
+        }
+        self.consume(TokenType::RightBrace, "Expect '}' after class body.")?;
+        Ok(Stmt::Class { name, methods })
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
@@ -83,7 +96,6 @@ impl Parser {
 
     fn for_statement(&mut self) -> Result<Stmt, ParseError> {
         self.consume(TokenType::LeftParen, "Expect '(' after 'for'.")?;
-
         let initializer = if self.match_types(&[TokenType::Semicolon]) {
             None
         } else if self.match_types(&[TokenType::Var]) {
@@ -91,29 +103,23 @@ impl Parser {
         } else {
             Some(self.expression_statement()?)
         };
-
         let condition = if !self.check(TokenType::Semicolon) {
             self.expression()?
         } else {
             Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(true) })
         };
         self.consume(TokenType::Semicolon, "Expect ';' after loop condition.")?;
-
         let increment = if !self.check(TokenType::RightParen) {
             Some(self.expression()?)
         } else {
             None
         };
         self.consume(TokenType::RightParen, "Expect ')' after for clauses.")?;
-
         let mut body = self.statement()?;
-
         if let Some(inc) = increment {
             body = Stmt::Block { statements: vec![body, Stmt::Expression(inc)] };
         }
-
         let while_loop = Stmt::While { condition, body: Box::new(body) };
-
         if let Some(init) = initializer {
             Ok(Stmt::Block { statements: vec![init, while_loop] })
         } else {
@@ -125,14 +131,12 @@ impl Parser {
         self.consume(TokenType::LeftParen, "Expect '(' after 'if'.")?;
         let condition = self.expression()?;
         self.consume(TokenType::RightParen, "Expect ')' after if condition.")?;
-
         let then_branch = Box::new(self.statement()?);
         let else_branch = if self.match_types(&[TokenType::Else]) {
             Some(Box::new(self.statement()?))
         } else {
             None
         };
-
         Ok(Stmt::If { condition, then_branch, else_branch })
     }
     
@@ -141,7 +145,6 @@ impl Parser {
         let condition = self.expression()?;
         self.consume(TokenType::RightParen, "Expect ')' after condition.")?;
         let body = Box::new(self.statement()?);
-
         Ok(Stmt::While { condition, body })
     }
 
@@ -188,8 +191,14 @@ impl Parser {
         if self.match_types(&[TokenType::Equal]) {
             let equals = self.previous().clone();
             let value = self.assignment()?;
-            if let ExprKind::Variable { name } = &expr.kind {
-                return Ok(Expr::new(ExprKind::Assign { name: name.clone(), value: Box::new(value) }));
+            match &expr.kind {
+                ExprKind::Variable { name } => {
+                    return Ok(Expr::new(ExprKind::Assign { name: name.clone(), value: Box::new(value) }));
+                }
+                ExprKind::Get { object, name } => {
+                    return Ok(Expr::new(ExprKind::Set { object: object.clone(), name: name.clone(), value: Box::new(value) }));
+                }
+                _ => (),
             }
             return Err(ParseError::new(&equals, "Invalid assignment target."));
         }
@@ -234,6 +243,9 @@ impl Parser {
         loop {
             if self.match_types(&[TokenType::LeftParen]) {
                 expr = self.finish_call(expr)?;
+            } else if self.match_types(&[TokenType::Dot]) {
+                let name = self.consume(TokenType::Identifier, "Expect property name after '.'.")?.clone();
+                expr = Expr::new(ExprKind::Get { object: Box::new(expr), name });
             } else {
                 break;
             }
@@ -264,6 +276,7 @@ impl Parser {
         if self.match_types(&[TokenType::True]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(true) })); }
         if self.match_types(&[TokenType::Nil]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Null })); }
         if self.match_types(&[TokenType::Number, TokenType::String]) { return Ok(Expr::new(ExprKind::Literal { value: self.previous().literal.clone() })); }
+        if self.match_types(&[TokenType::This]) { return Ok(Expr::new(ExprKind::This { keyword: self.previous().clone() })); }
         if self.match_types(&[TokenType::Identifier]) { return Ok(Expr::new(ExprKind::Variable { name: self.previous().clone() })); }
         if self.match_types(&[TokenType::LeftParen]) {
             let expr = self.expression()?;

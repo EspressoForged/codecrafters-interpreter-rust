@@ -9,12 +9,21 @@ pub struct Resolver<'a> {
     scopes: Vec<HashMap<String, bool>>,
     errors: Vec<ResolveError>,
     current_function: FunctionType,
+    current_class: ClassType,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum FunctionType {
     None,
     Function,
+    Initializer,
+    Method,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ClassType {
+    None,
+    Class,
 }
 
 impl<'a> Resolver<'a> {
@@ -24,6 +33,7 @@ impl<'a> Resolver<'a> {
             scopes: Vec::new(),
             errors: Vec::new(),
             current_function: FunctionType::None,
+            current_class: ClassType::None,
         }
     }
 
@@ -97,6 +107,27 @@ impl<'a> Resolver<'a> {
 }
 
 impl<'a> StmtVisitor<()> for Resolver<'a> {
+    fn visit_class_stmt(&mut self, name: &Token, methods: &[Stmt]) {
+        let enclosing_class = self.current_class;
+        self.current_class = ClassType::Class;
+        self.declare(name);
+        self.define(name);
+        self.begin_scope();
+        self.scopes.last_mut().unwrap().insert("this".to_string(), true);
+        for stmt in methods {
+            if let Stmt::Function { name: method_name, params, body } = stmt {
+                let declaration = if method_name.lexeme == "init" {
+                    FunctionType::Initializer
+                } else {
+                    FunctionType::Method
+                };
+                self.resolve_function(params, body, declaration);
+            }
+        }
+        self.end_scope();
+        self.current_class = enclosing_class;
+    }
+
     fn visit_block_stmt(&mut self, statements: &[Stmt]) {
         self.begin_scope();
         for stmt in statements {
@@ -139,6 +170,9 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
         if self.current_function == FunctionType::None {
             self.errors.push(ResolveError::new(keyword, "Can't return from top-level code."));
         }
+        if value.is_some() && self.current_function == FunctionType::Initializer {
+            self.errors.push(ResolveError::new(keyword, "Can't return a value from an initializer."));
+        }
         if let Some(val) = value {
             self.resolve_expr(val);
         }
@@ -151,6 +185,14 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
 }
 
 impl<'a> ExprVisitor<()> for Resolver<'a> {
+    fn visit_this_expr(&mut self, expr: &Expr, keyword: &Token) {
+        if self.current_class == ClassType::None {
+            self.errors.push(ResolveError::new(keyword, "Can't use 'this' outside of a class."));
+            return;
+        }
+        self.resolve_local(expr, keyword);
+    }
+
     fn visit_variable_expr(&mut self, expr: &Expr, name: &Token) {
         if let Some(scope) = self.scopes.last() {
             if let Some(defined) = scope.get(&name.lexeme) {
@@ -179,6 +221,10 @@ impl<'a> ExprVisitor<()> for Resolver<'a> {
         }
     }
 
+    fn visit_get_expr(&mut self, _expr: &Expr, object: &Expr, _name: &Token) {
+        self.resolve_expr(object);
+    }
+
     fn visit_grouping_expr(&mut self, _expr: &Expr, expression: &Expr) {
         self.resolve_expr(expression);
     }
@@ -190,6 +236,11 @@ impl<'a> ExprVisitor<()> for Resolver<'a> {
         self.resolve_expr(right);
     }
 
+    fn visit_set_expr(&mut self, _expr: &Expr, object: &Expr, _name: &Token, value: &Expr) {
+        self.resolve_expr(value);
+        self.resolve_expr(object);
+    }
+    
     fn visit_unary_expr(&mut self, _expr: &Expr, _operator: &Token, right: &Expr) {
         self.resolve_expr(right);
     }

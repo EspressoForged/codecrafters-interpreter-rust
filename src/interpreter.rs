@@ -2,7 +2,7 @@ use crate::ast::{Expr, ExprKind, Stmt, Visitor as ExprVisitor, StmtVisitor};
 use crate::environment::Environment;
 use crate::error::RuntimeError;
 use crate::token::{LiteralValue, Token, TokenType};
-use crate::value::{LoxCallable, LoxFunction, LoxValue, NativeClock};
+use crate::value::{LoxCallable, LoxClass, LoxFunction, LoxInstance, LoxValue, NativeClock};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -97,8 +97,23 @@ impl Interpreter {
 }
 
 impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
+    fn visit_class_stmt(&mut self, name: &Token, methods: &[Stmt]) -> Result<(), ControlFlow> {
+        self.environment.borrow_mut().define(name.lexeme.clone(), LoxValue::Nil);
+        let mut class_methods = HashMap::new();
+        for method_stmt in methods {
+            if let Stmt::Function { name: method_name, params, body } = method_stmt {
+                let is_initializer = method_name.lexeme == "init";
+                let function = LoxFunction::new(method_name, params, body, &self.environment, is_initializer);
+                class_methods.insert(method_name.lexeme.clone(), function);
+            }
+        }
+        let class = LoxValue::Callable(Rc::new(LoxClass::new(&name.lexeme, class_methods)));
+        self.environment.borrow_mut().assign(name, class)?;
+        Ok(())
+    }
+
     fn visit_function_stmt(&mut self, name: &Token, params: &[Token], body: &[Stmt]) -> Result<(), ControlFlow> {
-        let function = LoxFunction::new(name, params, body, &self.environment);
+        let function = LoxFunction::new(name, params, body, &self.environment, false);
         self.environment.borrow_mut().define(name.lexeme.clone(), LoxValue::Callable(Rc::new(function)));
         Ok(())
     }
@@ -154,6 +169,28 @@ impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
 }
 
 impl ExprVisitor<Result<LoxValue, ControlFlow>> for Interpreter {
+    fn visit_get_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token) -> Result<LoxValue, ControlFlow> {
+        let object_val = self.evaluate(object)?;
+        if let LoxValue::Instance(instance) = &object_val {
+            return instance.borrow().get(name, instance).map_err(Into::into);
+        }
+        Err(RuntimeError::new(name, "Only instances have properties.").into())
+    }
+
+    fn visit_set_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token, value: &Expr) -> Result<LoxValue, ControlFlow> {
+        let object_val = self.evaluate(object)?;
+        if let LoxValue::Instance(instance) = object_val {
+            let value_val = self.evaluate(value)?;
+            instance.borrow_mut().set(name, value_val.clone());
+            return Ok(value_val);
+        }
+        Err(RuntimeError::new(name, "Only instances have fields.").into())
+    }
+
+    fn visit_this_expr(&mut self, expr: &Expr, keyword: &Token) -> Result<LoxValue, ControlFlow> {
+        self.lookup_variable(keyword, expr).map_err(Into::into)
+    }
+
     fn visit_variable_expr(&mut self, expr: &Expr, name: &Token) -> Result<LoxValue, ControlFlow> {
         self.lookup_variable(name, expr).map_err(Into::into)
     }

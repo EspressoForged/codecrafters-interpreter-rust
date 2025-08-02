@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Stmt, Visitor as ExprVisitor};
+use crate::ast::{Expr, ExprKind, Stmt, Visitor as ExprVisitor};
 use crate::error::{ResolveError, RuntimeError};
 use crate::interpreter::Interpreter;
 use crate::parser::Parser;
@@ -39,6 +39,9 @@ impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
         builder.push(')');
         Ok(builder)
     }
+    fn visit_get_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token) -> Result<String, Infallible> {
+        Ok(format!("(. {} {})", object.accept(self).unwrap(), name.lexeme))
+    }
     fn visit_grouping_expr(&mut self, _expr: &Expr, expression: &Expr) -> Result<String, Infallible> {
         Ok(format!("(group {})", expression.accept(self).unwrap()))
     }
@@ -51,6 +54,12 @@ impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
     }
     fn visit_logical_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
         Ok(format!("({} {} {})", operator.lexeme, left.accept(self).unwrap(), right.accept(self).unwrap()))
+    }
+    fn visit_set_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token, value: &Expr) -> Result<String, Infallible> {
+        Ok(format!("(= (. {} {}) {})", object.accept(self).unwrap(), name.lexeme, value.accept(self).unwrap()))
+    }
+    fn visit_this_expr(&mut self, _expr: &Expr, _keyword: &Token) -> Result<String, Infallible> {
+        Ok("this".to_string())
     }
     fn visit_unary_expr(&mut self, _expr: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
         Ok(format!("({} {})", operator.lexeme, right.accept(self).unwrap()))
@@ -113,9 +122,10 @@ impl Runner {
         let mut printer = AstPrinter;
         match expression.accept(&mut printer) {
             Ok(s_expression) => println!("{}", s_expression),
-            Err(e) => {
+            Err(_) => {
+                 // This path is infallible, so this should not happen.
                 self.had_error = true;
-                eprintln!("Internal Error: AST printing failed: {}", e);
+                eprintln!("Internal Error: AST printing failed.");
             }
         }
     }
@@ -147,6 +157,7 @@ impl Runner {
         }
 
         let mut interpreter = Interpreter::new();
+        // The resolver is not needed for single expression evaluation
         match interpreter.evaluate_single_expression(&expression) {
             Ok(value) => {
                 println!("{}", value);

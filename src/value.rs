@@ -1,8 +1,10 @@
 use crate::ast::Stmt;
 use crate::environment::Environment;
+use crate::error::RuntimeError;
 use crate::interpreter::{ControlFlow, Interpreter};
 use crate::token::Token;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,6 +24,7 @@ impl fmt::Display for dyn LoxCallable {
 #[derive(Debug, Clone)]
 pub enum LoxValue {
     Callable(Rc<dyn LoxCallable>),
+    Instance(Rc<RefCell<LoxInstance>>),
     Number(f64),
     String(String),
     Boolean(bool),
@@ -36,6 +39,7 @@ impl PartialEq for LoxValue {
             (LoxValue::Number(a), LoxValue::Number(b)) => a == b,
             (LoxValue::String(a), LoxValue::String(b)) => a == b,
             (LoxValue::Callable(a), LoxValue::Callable(b)) => Rc::ptr_eq(a, b),
+            (LoxValue::Instance(a), LoxValue::Instance(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -55,6 +59,7 @@ impl fmt::Display for LoxValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LoxValue::Callable(c) => write!(f, "{}", c.to_string()),
+            LoxValue::Instance(i) => write!(f, "{}", i.borrow().to_string()),
             LoxValue::Number(n) => write!(f, "{}", n),
             LoxValue::String(s) => write!(f, "{}", s),
             LoxValue::Boolean(b) => write!(f, "{}", b),
@@ -63,46 +68,123 @@ impl fmt::Display for LoxValue {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+pub struct LoxClass {
+    pub name: String,
+    methods: HashMap<String, LoxFunction>,
+}
+
+impl LoxClass {
+    pub fn new(name: &str, methods: HashMap<String, LoxFunction>) -> Self {
+        LoxClass { name: name.to_string(), methods }
+    }
+    
+    pub fn find_method(&self, name: &str) -> Option<LoxFunction> {
+        self.methods.get(name).cloned()
+    }
+}
+
+impl LoxCallable for LoxClass {
+    fn arity(&self) -> usize {
+        if let Some(initializer) = self.find_method("init") {
+            initializer.arity()
+        } else {
+            0
+        }
+    }
+    fn call(&self, interpreter: &mut Interpreter, arguments: Vec<LoxValue>) -> Result<LoxValue, ControlFlow> {
+        let instance = Rc::new(RefCell::new(LoxInstance::new(self.clone())));
+        if let Some(initializer) = self.find_method("init") {
+            initializer.bind(instance.clone()).call(interpreter, arguments)?;
+        }
+        Ok(LoxValue::Instance(instance))
+    }
+    fn to_string(&self) -> String { self.name.clone() }
+}
+
+#[derive(Debug, Clone)]
+pub struct LoxInstance {
+    class: LoxClass,
+    fields: HashMap<String, LoxValue>,
+}
+
+impl LoxInstance {
+    pub fn new(class: LoxClass) -> Self {
+        LoxInstance { class, fields: HashMap::new() }
+    }
+    
+    pub fn get(&self, name: &Token, self_ref: &Rc<RefCell<LoxInstance>>) -> Result<LoxValue, RuntimeError> {
+        if let Some(value) = self.fields.get(&name.lexeme) {
+            return Ok(value.clone());
+        }
+        if let Some(method) = self.class.find_method(&name.lexeme) {
+            return Ok(LoxValue::Callable(Rc::new(method.bind(Rc::clone(self_ref)))));
+        }
+        Err(RuntimeError::new(name, &format!("Undefined property '{}'.", name.lexeme)))
+    }
+
+    pub fn set(&mut self, name: &Token, value: LoxValue) {
+        self.fields.insert(name.lexeme.clone(), value);
+    }
+    
+    pub fn to_string(&self) -> String {
+        format!("{} instance", self.class.name)
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct LoxFunction {
     name: Token,
     params: Vec<Token>,
     body: Vec<Stmt>,
     closure: Rc<RefCell<Environment>>,
+    is_initializer: bool,
 }
 
 impl LoxFunction {
-    pub fn new(name: &Token, params: &[Token], body: &[Stmt], closure: &Rc<RefCell<Environment>>) -> Self {
+    pub fn new(name: &Token, params: &[Token], body: &[Stmt], closure: &Rc<RefCell<Environment>>, is_initializer: bool) -> Self {
         LoxFunction {
             name: name.clone(),
             params: params.to_vec(),
             body: body.to_vec(),
             closure: Rc::clone(closure),
+            is_initializer,
         }
+    }
+    
+    pub fn bind(&self, instance: Rc<RefCell<LoxInstance>>) -> LoxFunction {
+        let mut environment = Environment::new_enclosed(&self.closure);
+        environment.define("this".to_string(), LoxValue::Instance(instance));
+        LoxFunction::new(&self.name, &self.params, &self.body, &Rc::new(RefCell::new(environment)), self.is_initializer)
     }
 }
 
 impl LoxCallable for LoxFunction {
-    fn arity(&self) -> usize {
-        self.params.len()
-    }
-
+    fn arity(&self) -> usize { self.params.len() }
     fn call(&self, interpreter: &mut Interpreter, arguments: Vec<LoxValue>) -> Result<LoxValue, ControlFlow> {
         let mut environment = Environment::new_enclosed(&self.closure);
         for (i, param) in self.params.iter().enumerate() {
             environment.define(param.lexeme.clone(), arguments[i].clone());
         }
-
         match interpreter.execute_block(&self.body, Rc::new(RefCell::new(environment))) {
-            Ok(()) => Ok(LoxValue::Nil),
-            Err(ControlFlow::Return(value)) => Ok(value),
-            Err(runtime_err) => Err(runtime_err),
+            Ok(()) => {
+                if self.is_initializer {
+                    Ok(self.closure.borrow().get_at(0, "this").unwrap())
+                } else {
+                    Ok(LoxValue::Nil)
+                }
+            },
+            Err(ControlFlow::Return(value)) => {
+                if self.is_initializer {
+                    Ok(self.closure.borrow().get_at(0, "this").unwrap())
+                } else {
+                    Ok(value)
+                }
+            },
+            Err(e) => Err(e),
         }
     }
-    
-    fn to_string(&self) -> String {
-        format!("<fn {}>", self.name.lexeme)
-    }
+    fn to_string(&self) -> String { format!("<fn {}>", self.name.lexeme) }
 }
 
 #[derive(Debug)]
