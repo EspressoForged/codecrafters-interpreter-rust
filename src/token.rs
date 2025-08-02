@@ -1,6 +1,5 @@
 use std::fmt;
 
-/// Represents the type of a Lox token.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TokenType {
     // Single-character tokens.
@@ -23,7 +22,6 @@ pub enum TokenType {
     Eof,
 }
 
-// Implement Display to produce the required format.
 impl fmt::Display for TokenType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
@@ -71,7 +69,6 @@ impl fmt::Display for TokenType {
     }
 }
 
-/// Represents the literal value of a token.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LiteralValue {
     String(String),
@@ -97,7 +94,6 @@ impl fmt::Display for LiteralValue {
     }
 }
 
-/// Represents a single Lox token.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub token_type: TokenType,

@@ -2,6 +2,8 @@ use crate::ast::{Expr, Stmt};
 use crate::error::ParseError;
 use crate::token::{LiteralValue, Token, TokenType};
 
+const MAX_ARGUMENTS: usize = 255;
+
 pub struct Parser {
     tokens: Vec<Token>,
     current: usize,
@@ -27,7 +29,9 @@ impl Parser {
     // Grammar Rules (Statements)
 
     fn declaration(&mut self) -> Result<Stmt, ParseError> {
-        if self.match_types(&[TokenType::Var]) {
+        if self.match_types(&[TokenType::Fun]) {
+            self.function("function")
+        } else if self.match_types(&[TokenType::Var]) {
             self.var_declaration()
         } else {
             self.statement()
@@ -38,9 +42,43 @@ impl Parser {
         if self.match_types(&[TokenType::For]) { self.for_statement() }
         else if self.match_types(&[TokenType::If]) { self.if_statement() }
         else if self.match_types(&[TokenType::Print]) { self.print_statement() }
+        else if self.match_types(&[TokenType::Return]) { self.return_statement() }
         else if self.match_types(&[TokenType::While]) { self.while_statement() }
         else if self.match_types(&[TokenType::LeftBrace]) { Ok(Stmt::Block { statements: self.block()? }) }
         else { self.expression_statement() }
+    }
+    
+    fn function(&mut self, kind: &str) -> Result<Stmt, ParseError> {
+        let name = self.consume(TokenType::Identifier, &format!("Expect {} name.", kind))?.clone();
+        self.consume(TokenType::LeftParen, &format!("Expect '(' after {} name.", kind))?;
+        let mut params = Vec::new();
+        if !self.check(TokenType::RightParen) {
+            loop {
+                if params.len() >= MAX_ARGUMENTS {
+                    let error_token = self.peek().clone();
+                    return Err(ParseError::new(&error_token, "Can't have more than 255 parameters."));
+                }
+                params.push(self.consume(TokenType::Identifier, "Expect parameter name.")?.clone());
+                if !self.match_types(&[TokenType::Comma]) {
+                    break;
+                }
+            }
+        }
+        self.consume(TokenType::RightParen, "Expect ')' after parameters.")?;
+        self.consume(TokenType::LeftBrace, &format!("Expect '{{' before {} body.", kind))?;
+        let body = self.block()?;
+        Ok(Stmt::Function { name, params, body })
+    }
+
+    fn return_statement(&mut self) -> Result<Stmt, ParseError> {
+        let keyword = self.previous().clone();
+        let value = if !self.check(TokenType::Semicolon) {
+            Some(self.expression()?)
+        } else {
+            None
+        };
+        self.consume(TokenType::Semicolon, "Expect ';' after return value.")?;
+        Ok(Stmt::Return { keyword, value })
     }
 
     fn for_statement(&mut self) -> Result<Stmt, ParseError> {
@@ -188,7 +226,37 @@ impl Parser {
             let right = self.unary()?;
             return Ok(Expr::Unary { operator, right: Box::new(right) });
         }
-        self.primary()
+        self.call()
+    }
+    
+    fn call(&mut self) -> Result<Expr, ParseError> {
+        let mut expr = self.primary()?;
+        loop {
+            if self.match_types(&[TokenType::LeftParen]) {
+                expr = self.finish_call(expr)?;
+            } else {
+                break;
+            }
+        }
+        Ok(expr)
+    }
+    
+    fn finish_call(&mut self, callee: Expr) -> Result<Expr, ParseError> {
+        let mut arguments = Vec::new();
+        if !self.check(TokenType::RightParen) {
+            loop {
+                if arguments.len() >= MAX_ARGUMENTS {
+                    let error_token = self.peek().clone();
+                    return Err(ParseError::new(&error_token, "Can't have more than 255 arguments."));
+                }
+                arguments.push(self.expression()?);
+                if !self.match_types(&[TokenType::Comma]) {
+                    break;
+                }
+            }
+        }
+        let paren = self.consume(TokenType::RightParen, "Expect ')' after arguments.")?.clone();
+        Ok(Expr::Call { callee: Box::new(callee), paren, arguments })
     }
 
     fn primary(&mut self) -> Result<Expr, ParseError> {
@@ -207,11 +275,7 @@ impl Parser {
 
     // Helpers
     
-    fn logical_op(
-        &mut self,
-        next_rule: fn(&mut Self) -> Result<Expr, ParseError>,
-        token_type: TokenType,
-    ) -> Result<Expr, ParseError> {
+    fn logical_op(&mut self, next_rule: fn(&mut Self) -> Result<Expr, ParseError>, token_type: TokenType) -> Result<Expr, ParseError> {
         let mut expr = next_rule(self)?;
         while self.match_types(&[token_type]) {
             let operator = self.previous().clone();
@@ -221,11 +285,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn binary_op(
-        &mut self,
-        next_rule: fn(&mut Self) -> Result<Expr, ParseError>,
-        types: &[TokenType],
-    ) -> Result<Expr, ParseError> {
+    fn binary_op(&mut self, next_rule: fn(&mut Self) -> Result<Expr, ParseError>, types: &[TokenType]) -> Result<Expr, ParseError> {
         let mut expr = next_rule(self)?;
         while self.match_types(types) {
             let operator = self.previous().clone();
