@@ -1,6 +1,7 @@
 // src/lib.rs
 
 mod ast;
+mod environment;
 mod error;
 mod interpreter;
 mod parser;
@@ -8,7 +9,8 @@ mod scanner;
 mod token;
 mod value;
 
-use ast::{Expr, Visitor};
+use ast::{Expr, Stmt, Visitor};
+use environment::Environment;
 use token::{LiteralValue, Token};
 
 use crate::error::RuntimeError;
@@ -69,7 +71,7 @@ impl Runner {
         }
 
         let mut parser = parser::Parser::new(tokens);
-        match parser.parse() {
+        match parser.parse_expression() {
             Ok(expression) => {
                 // On success, print the AST.
                 let mut printer = AstPrinter;
@@ -106,7 +108,7 @@ impl Runner {
 
         // Stage 2: Parse
         let mut parser = crate::parser::Parser::new(tokens);
-        let expression = match parser.parse() {
+        let expression = match parser.parse_expression() {
             Ok(expr) => expr,
             Err(parse_error) => {
                 self.had_error = true;
@@ -124,7 +126,7 @@ impl Runner {
 
         // Stage 3: Interpret
         let mut interpreter = crate::interpreter::Interpreter::new();
-        match interpreter.interpret(&expression) {
+        match interpreter.evaluate_single_expression(&expression) {
             Ok(value) => {
                 // On successful interpretation, print the final value to stdout.
                 println!("{}", value);
@@ -137,13 +139,48 @@ impl Runner {
         }
     }    
 
-    pub fn run_file(&mut self, _source: &str) { panic!("Running not implemented"); }
+    pub fn run_file(&mut self, source: &str) {
+        let scanner = scanner::Scanner::new(source);
+        let (tokens, scan_errors) = scanner.scan_tokens();
+
+        if !scan_errors.is_empty() {
+            self.had_error = true;
+            for err in scan_errors {
+                eprintln!("{}", err);
+            }
+            return;
+        }
+
+        let mut parser = parser::Parser::new(tokens);
+        let statements = match parser.parse_statements() {
+            Ok(stmts) => stmts,
+            Err(err) => {
+                self.had_error = true;
+                eprintln!("{}", err);
+                return;
+            }
+        };
+
+        if self.had_error { return; }
+
+        // Create the interpreter and run the statements.
+        let mut interpreter = interpreter::Interpreter::new();
+        if let Err(err) = interpreter.interpret(&statements) {
+            self.had_runtime_error = true;
+            eprintln!("{}", err);
+        }
+    }
 }
 
 struct AstPrinter;
 
 impl Visitor<String> for AstPrinter {
     // The visit methods recursively build the S-expression string.
+
+    fn visit_assign_expr(&mut self, name: &Token, value: &Expr) -> Result<String, RuntimeError> {
+        Ok(format!("(= {} {})", name.lexeme, value.accept(self)?))
+    }
+
     fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("({} {} {})", operator.lexeme, left.accept(self)?, right.accept(self)?))
     }
@@ -166,4 +203,8 @@ impl Visitor<String> for AstPrinter {
     fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<String, RuntimeError> {
         Ok(format!("({} {})", operator.lexeme, right.accept(self)?))
     }
+
+    fn visit_variable_expr(&mut self, name: &Token) -> Result<String, RuntimeError> {
+        Ok(name.lexeme.clone())
+    }    
 }
