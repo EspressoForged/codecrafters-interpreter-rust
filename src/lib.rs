@@ -1,15 +1,18 @@
-use crate::ast::{Expr, Visitor as ExprVisitor};
+use crate::ast::{Expr, Stmt, Visitor as ExprVisitor};
+use crate::error::{ResolveError, RuntimeError};
+use crate::interpreter::Interpreter;
+use crate::parser::Parser;
+use crate::resolver::Resolver;
+use crate::scanner::Scanner;
 use crate::token::{LiteralValue, Token};
 use std::convert::Infallible;
-use interpreter::Interpreter;
-use parser::Parser;
-use scanner::Scanner;
 
 mod ast;
 mod environment;
 mod error;
 mod interpreter;
 mod parser;
+mod resolver;
 mod scanner;
 mod token;
 mod value;
@@ -22,13 +25,13 @@ pub struct Runner {
 struct AstPrinter;
 
 impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
-    fn visit_assign_expr(&mut self, name: &Token, value: &Expr) -> Result<String, Infallible> {
+    fn visit_assign_expr(&mut self, _expr: &Expr, name: &Token, value: &Expr) -> Result<String, Infallible> {
         Ok(format!("(= {} {})", name.lexeme, value.accept(self).unwrap()))
     }
-    fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
+    fn visit_binary_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
         Ok(format!("({} {} {})", operator.lexeme, left.accept(self).unwrap(), right.accept(self).unwrap()))
     }
-    fn visit_call_expr(&mut self, callee: &Expr, _paren: &Token, arguments: &[Expr]) -> Result<String, Infallible> {
+    fn visit_call_expr(&mut self, _expr: &Expr, callee: &Expr, _paren: &Token, arguments: &[Expr]) -> Result<String, Infallible> {
         let mut builder = format!("(call {}", callee.accept(self).unwrap());
         for arg in arguments {
             builder.push_str(&format!(" {}", arg.accept(self).unwrap()));
@@ -36,23 +39,23 @@ impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
         builder.push(')');
         Ok(builder)
     }
-    fn visit_grouping_expr(&mut self, expression: &Expr) -> Result<String, Infallible> {
+    fn visit_grouping_expr(&mut self, _expr: &Expr, expression: &Expr) -> Result<String, Infallible> {
         Ok(format!("(group {})", expression.accept(self).unwrap()))
     }
-    fn visit_literal_expr(&mut self, value: &LiteralValue) -> Result<String, Infallible> {
+    fn visit_literal_expr(&mut self, _expr: &Expr, value: &LiteralValue) -> Result<String, Infallible> {
         Ok(match value {
             LiteralValue::Null => "nil".to_string(),
             LiteralValue::String(s) => s.clone(),
             _ => value.to_string(),
         })
     }
-    fn visit_logical_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
+    fn visit_logical_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
         Ok(format!("({} {} {})", operator.lexeme, left.accept(self).unwrap(), right.accept(self).unwrap()))
     }
-    fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<String, Infallible> {
+    fn visit_unary_expr(&mut self, _expr: &Expr, operator: &Token, right: &Expr) -> Result<String, Infallible> {
         Ok(format!("({} {})", operator.lexeme, right.accept(self).unwrap()))
     }
-    fn visit_variable_expr(&mut self, name: &Token) -> Result<String, Infallible> {
+    fn visit_variable_expr(&mut self, _expr: &Expr, name: &Token) -> Result<String, Infallible> {
         Ok(name.lexeme.clone())
     }
 }
@@ -66,7 +69,7 @@ impl Runner {
     }
 
     pub fn run_tokenize(&mut self, source: &str) {
-        let scanner = Scanner::new(source);
+        let mut scanner = Scanner::new(source);
         let (tokens, errors) = scanner.scan_tokens();
 
         if !errors.is_empty() {
@@ -82,7 +85,7 @@ impl Runner {
     }
 
     pub fn run_parse(&mut self, source: &str) {
-        let scanner = Scanner::new(source);
+        let mut scanner = Scanner::new(source);
         let (tokens, scan_errors) = scanner.scan_tokens();
 
         if !scan_errors.is_empty() {
@@ -118,7 +121,7 @@ impl Runner {
     }
 
     pub fn run_evaluate(&mut self, source: &str) {
-        let scanner = Scanner::new(source);
+        let mut scanner = Scanner::new(source);
         let (tokens, scan_errors) = scanner.scan_tokens();
 
         if !scan_errors.is_empty() {
@@ -156,7 +159,7 @@ impl Runner {
     }
     
     pub fn run_file(&mut self, source: &str) {
-        let scanner = Scanner::new(source);
+        let mut scanner = Scanner::new(source);
         let (tokens, scan_errors) = scanner.scan_tokens();
 
         if !scan_errors.is_empty() {
@@ -180,6 +183,21 @@ impl Runner {
         if self.had_error { return; }
 
         let mut interpreter = Interpreter::new();
+        let resolver = Resolver::new(&mut interpreter);
+        
+        match resolver.resolve_stmts(&statements) {
+            Ok(()) => (),
+            Err(resolve_errors) => {
+                self.had_error = true;
+                for err in resolve_errors {
+                    eprintln!("{}", err);
+                }
+                return;
+            }
+        }
+
+        if self.had_error { return; }
+
         if let Err(err) = interpreter.interpret(&statements) {
             self.had_runtime_error = true;
             eprintln!("{}", err);

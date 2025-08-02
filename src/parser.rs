@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, ExprKind, Stmt};
 use crate::error::ParseError;
 use crate::token::{LiteralValue, Token, TokenType};
 
@@ -95,7 +95,7 @@ impl Parser {
         let condition = if !self.check(TokenType::Semicolon) {
             self.expression()?
         } else {
-            Expr::Literal { value: LiteralValue::Boolean(true) }
+            Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(true) })
         };
         self.consume(TokenType::Semicolon, "Expect ';' after loop condition.")?;
 
@@ -188,8 +188,8 @@ impl Parser {
         if self.match_types(&[TokenType::Equal]) {
             let equals = self.previous().clone();
             let value = self.assignment()?;
-            if let Expr::Variable { name } = expr {
-                return Ok(Expr::Assign { name, value: Box::new(value) });
+            if let ExprKind::Variable { name } = &expr.kind {
+                return Ok(Expr::new(ExprKind::Assign { name: name.clone(), value: Box::new(value) }));
             }
             return Err(ParseError::new(&equals, "Invalid assignment target."));
         }
@@ -224,7 +224,7 @@ impl Parser {
         if self.match_types(&[TokenType::Bang, TokenType::Minus]) {
             let operator = self.previous().clone();
             let right = self.unary()?;
-            return Ok(Expr::Unary { operator, right: Box::new(right) });
+            return Ok(Expr::new(ExprKind::Unary { operator, right: Box::new(right) }));
         }
         self.call()
     }
@@ -256,19 +256,19 @@ impl Parser {
             }
         }
         let paren = self.consume(TokenType::RightParen, "Expect ')' after arguments.")?.clone();
-        Ok(Expr::Call { callee: Box::new(callee), paren, arguments })
+        Ok(Expr::new(ExprKind::Call { callee: Box::new(callee), paren, arguments }))
     }
 
     fn primary(&mut self) -> Result<Expr, ParseError> {
-        if self.match_types(&[TokenType::False]) { return Ok(Expr::Literal { value: LiteralValue::Boolean(false) }); }
-        if self.match_types(&[TokenType::True]) { return Ok(Expr::Literal { value: LiteralValue::Boolean(true) }); }
-        if self.match_types(&[TokenType::Nil]) { return Ok(Expr::Literal { value: LiteralValue::Null }); }
-        if self.match_types(&[TokenType::Number, TokenType::String]) { return Ok(Expr::Literal { value: self.previous().literal.clone() }); }
-        if self.match_types(&[TokenType::Identifier]) { return Ok(Expr::Variable { name: self.previous().clone() }); }
+        if self.match_types(&[TokenType::False]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(false) })); }
+        if self.match_types(&[TokenType::True]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(true) })); }
+        if self.match_types(&[TokenType::Nil]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Null })); }
+        if self.match_types(&[TokenType::Number, TokenType::String]) { return Ok(Expr::new(ExprKind::Literal { value: self.previous().literal.clone() })); }
+        if self.match_types(&[TokenType::Identifier]) { return Ok(Expr::new(ExprKind::Variable { name: self.previous().clone() })); }
         if self.match_types(&[TokenType::LeftParen]) {
             let expr = self.expression()?;
             self.consume(TokenType::RightParen, "Expect ')' after expression.")?;
-            return Ok(Expr::Grouping { expression: Box::new(expr) });
+            return Ok(Expr::new(ExprKind::Grouping { expression: Box::new(expr) }));
         }
         Err(ParseError::new(self.peek(), "Expect expression."))
     }
@@ -280,7 +280,7 @@ impl Parser {
         while self.match_types(&[token_type]) {
             let operator = self.previous().clone();
             let right = next_rule(self)?;
-            expr = Expr::Logical { left: Box::new(expr), operator, right: Box::new(right) };
+            expr = Expr::new(ExprKind::Logical { left: Box::new(expr), operator, right: Box::new(right) });
         }
         Ok(expr)
     }
@@ -290,7 +290,7 @@ impl Parser {
         while self.match_types(types) {
             let operator = self.previous().clone();
             let right = next_rule(self)?;
-            expr = Expr::Binary { left: Box::new(expr), operator, right: Box::new(right) };
+            expr = Expr::new(ExprKind::Binary { left: Box::new(expr), operator, right: Box::new(right) });
         }
         Ok(expr)
     }

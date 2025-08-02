@@ -1,20 +1,33 @@
 use crate::token::{LiteralValue, Token};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static EXPR_ID_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn next_expr_id() -> usize {
+    EXPR_ID_COUNTER.fetch_add(1, Ordering::Relaxed)
+}
 
 // --- Expression AST ---
 
 pub trait Visitor<R> {
-    fn visit_assign_expr(&mut self, name: &Token, value: &Expr) -> R;
-    fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> R;
-    fn visit_call_expr(&mut self, callee: &Expr, paren: &Token, arguments: &[Expr]) -> R;
-    fn visit_grouping_expr(&mut self, expression: &Expr) -> R;
-    fn visit_literal_expr(&mut self, value: &LiteralValue) -> R;
-    fn visit_logical_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> R;
-    fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> R;
-    fn visit_variable_expr(&mut self, name: &Token) -> R;
+    fn visit_assign_expr(&mut self, expr: &Expr, name: &Token, value: &Expr) -> R;
+    fn visit_binary_expr(&mut self, expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> R;
+    fn visit_call_expr(&mut self, expr: &Expr, callee: &Expr, paren: &Token, arguments: &[Expr]) -> R;
+    fn visit_grouping_expr(&mut self, expr: &Expr, expression: &Expr) -> R;
+    fn visit_literal_expr(&mut self, expr: &Expr, value: &LiteralValue) -> R;
+    fn visit_logical_expr(&mut self, expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> R;
+    fn visit_unary_expr(&mut self, expr: &Expr, operator: &Token, right: &Expr) -> R;
+    fn visit_variable_expr(&mut self, expr: &Expr, name: &Token) -> R;
 }
 
 #[derive(Debug, Clone)]
-pub enum Expr {
+pub struct Expr {
+    pub id: usize,
+    pub kind: ExprKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExprKind {
     Assign { name: Token, value: Box<Expr> },
     Binary { left: Box<Expr>, operator: Token, right: Box<Expr> },
     Call { callee: Box<Expr>, paren: Token, arguments: Vec<Expr> },
@@ -26,16 +39,20 @@ pub enum Expr {
 }
 
 impl Expr {
+    pub fn new(kind: ExprKind) -> Self {
+        Expr { id: next_expr_id(), kind }
+    }
+    
     pub fn accept<R>(&self, visitor: &mut impl Visitor<R>) -> R {
-        match self {
-            Expr::Assign { name, value } => visitor.visit_assign_expr(name, value),
-            Expr::Binary { left, operator, right } => visitor.visit_binary_expr(left, operator, right),
-            Expr::Call { callee, paren, arguments } => visitor.visit_call_expr(callee, paren, arguments),
-            Expr::Grouping { expression } => visitor.visit_grouping_expr(expression),
-            Expr::Literal { value } => visitor.visit_literal_expr(value),
-            Expr::Logical { left, operator, right } => visitor.visit_logical_expr(left, operator, right),
-            Expr::Unary { operator, right } => visitor.visit_unary_expr(operator, right),
-            Expr::Variable { name } => visitor.visit_variable_expr(name),
+        match &self.kind {
+            ExprKind::Assign { name, value } => visitor.visit_assign_expr(self, name, value),
+            ExprKind::Binary { left, operator, right } => visitor.visit_binary_expr(self, left, operator, right),
+            ExprKind::Call { callee, paren, arguments } => visitor.visit_call_expr(self, callee, paren, arguments),
+            ExprKind::Grouping { expression } => visitor.visit_grouping_expr(self, expression),
+            ExprKind::Literal { value } => visitor.visit_literal_expr(self, value),
+            ExprKind::Logical { left, operator, right } => visitor.visit_logical_expr(self, left, operator, right),
+            ExprKind::Unary { operator, right } => visitor.visit_unary_expr(self, operator, right),
+            ExprKind::Variable { name } => visitor.visit_variable_expr(self, name),
         }
     }
 }

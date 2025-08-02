@@ -1,9 +1,10 @@
-use crate::ast::{Expr, Stmt, Visitor as ExprVisitor, StmtVisitor};
+use crate::ast::{Expr, ExprKind, Stmt, Visitor as ExprVisitor, StmtVisitor};
 use crate::environment::Environment;
 use crate::error::RuntimeError;
 use crate::token::{LiteralValue, Token, TokenType};
-use crate::value::{LoxFunction, LoxValue, NativeClock};
+use crate::value::{LoxCallable, LoxFunction, LoxValue, NativeClock};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 pub enum ControlFlow {
@@ -18,18 +19,19 @@ impl From<RuntimeError> for ControlFlow {
 }
 
 pub struct Interpreter {
+    globals: Rc<RefCell<Environment>>,
     environment: Rc<RefCell<Environment>>,
+    locals: HashMap<usize, usize>,
 }
 
 impl Interpreter {
     pub fn new() -> Self {
         let globals = Rc::new(RefCell::new(Environment::new()));
-        globals.borrow_mut().define(
-            "clock".to_string(),
-            LoxValue::Callable(Rc::new(NativeClock)),
-        );
+        globals.borrow_mut().define("clock".to_string(), LoxValue::Callable(Rc::new(NativeClock)));
         Interpreter {
-            environment: globals,
+            globals: Rc::clone(&globals),
+            environment: Rc::clone(&globals),
+            locals: HashMap::new(),
         }
     }
 
@@ -44,6 +46,10 @@ impl Interpreter {
         Ok(())
     }
 
+    pub fn resolve(&mut self, expr: &Expr, depth: usize) {
+        self.locals.insert(expr.id, depth);
+    }
+    
     pub fn evaluate_single_expression(&mut self, expression: &Expr) -> Result<LoxValue, RuntimeError> {
         match self.evaluate(expression) {
             Ok(value) => Ok(value),
@@ -76,6 +82,17 @@ impl Interpreter {
 
     fn evaluate(&mut self, expr: &Expr) -> Result<LoxValue, ControlFlow> {
         expr.accept(self)
+    }
+
+    fn lookup_variable(&self, name: &Token, expr: &Expr) -> Result<LoxValue, RuntimeError> {
+        if let Some(distance) = self.locals.get(&expr.id) {
+            self.environment
+                .borrow()
+                .get_at(*distance, &name.lexeme)
+                .ok_or_else(|| RuntimeError::new(name, "Internal error: Resolved variable not found."))
+        } else {
+            self.globals.borrow().get(name)
+        }
     }
 }
 
@@ -137,7 +154,21 @@ impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
 }
 
 impl ExprVisitor<Result<LoxValue, ControlFlow>> for Interpreter {
-    fn visit_call_expr(&mut self, callee: &Expr, paren: &Token, arguments: &[Expr]) -> Result<LoxValue, ControlFlow> {
+    fn visit_variable_expr(&mut self, expr: &Expr, name: &Token) -> Result<LoxValue, ControlFlow> {
+        self.lookup_variable(name, expr).map_err(Into::into)
+    }
+
+    fn visit_assign_expr(&mut self, expr: &Expr, name: &Token, value: &Expr) -> Result<LoxValue, ControlFlow> {
+        let value = self.evaluate(value)?;
+        if let Some(distance) = self.locals.get(&expr.id) {
+            self.environment.borrow_mut().assign_at(*distance, name, value.clone())?;
+        } else {
+            self.globals.borrow_mut().assign(name, value.clone())?;
+        }
+        Ok(value)
+    }
+    
+    fn visit_call_expr(&mut self, _expr: &Expr, callee: &Expr, paren: &Token, arguments: &[Expr]) -> Result<LoxValue, ControlFlow> {
         let callee_val = self.evaluate(callee)?;
         let mut args = Vec::new();
         for arg_expr in arguments {
@@ -152,54 +183,13 @@ impl ExprVisitor<Result<LoxValue, ControlFlow>> for Interpreter {
             Err(RuntimeError::new(paren, "Can only call functions and classes.").into())
         }
     }
-
-    fn visit_assign_expr(&mut self, name: &Token, value: &Expr) -> Result<LoxValue, ControlFlow> {
-        let value = self.evaluate(value)?;
-        self.environment.borrow_mut().assign(name, value.clone()).map_err(ControlFlow::Runtime)?;
-        Ok(value)
-    }
     
-    fn visit_variable_expr(&mut self, name: &Token) -> Result<LoxValue, ControlFlow> {
-        self.environment.borrow().get(name).map_err(ControlFlow::Runtime)
-    }
-    
-    fn visit_logical_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
-        let left_val = self.evaluate(left)?;
-        if operator.token_type == TokenType::Or {
-            if left_val.is_truthy() { return Ok(left_val); }
-        } else {
-            if !left_val.is_truthy() { return Ok(left_val); }
-        }
-        self.evaluate(right)
-    }
-    
-    fn visit_literal_expr(&mut self, value: &LiteralValue) -> Result<LoxValue, ControlFlow> {
-        Ok(LoxValue::from(value))
-    }
-
-    fn visit_grouping_expr(&mut self, expression: &Expr) -> Result<LoxValue, ControlFlow> {
-        self.evaluate(expression)
-    }
-
-    fn visit_unary_expr(&mut self, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
-        let right_val = self.evaluate(right)?;
-        match operator.token_type {
-            TokenType::Minus => match right_val {
-                LoxValue::Number(n) => Ok(LoxValue::Number(-n)),
-                _ => Err(ControlFlow::Runtime(RuntimeError::new(operator, "Operand must be a number."))),
-            },
-            TokenType::Bang => Ok(LoxValue::Boolean(!right_val.is_truthy())),
-            _ => unreachable!(),
-        }
-    }
-
-    fn visit_binary_expr(&mut self, left: &Expr, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
+    fn visit_binary_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
         let left_val = self.evaluate(left)?;
         let right_val = self.evaluate(right)?;
         match operator.token_type {
             TokenType::Minus | TokenType::Slash | TokenType::Star | TokenType::Greater |
             TokenType::GreaterEqual | TokenType::Less | TokenType::LessEqual => {
-                // FIX: The match expression now produces a Result, which is then unwrapped with `?`.
                 let (left_num, right_num) = match (left_val, right_val) {
                     (LoxValue::Number(l), LoxValue::Number(r)) => Ok((l, r)),
                     _ => Err(ControlFlow::Runtime(RuntimeError::new(operator, "Operands must be numbers."))),
@@ -225,9 +215,38 @@ impl ExprVisitor<Result<LoxValue, ControlFlow>> for Interpreter {
             _ => unreachable!(),
         }
     }
+    
+    fn visit_logical_expr(&mut self, _expr: &Expr, left: &Expr, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
+        let left_val = self.evaluate(left)?;
+        if operator.token_type == TokenType::Or {
+            if left_val.is_truthy() { return Ok(left_val); }
+        } else {
+            if !left_val.is_truthy() { return Ok(left_val); }
+        }
+        self.evaluate(right)
+    }
+    
+    fn visit_literal_expr(&mut self, _expr: &Expr, value: &LiteralValue) -> Result<LoxValue, ControlFlow> {
+        Ok(LoxValue::from(value))
+    }
+
+    fn visit_grouping_expr(&mut self, _expr: &Expr, expression: &Expr) -> Result<LoxValue, ControlFlow> {
+        self.evaluate(expression)
+    }
+
+    fn visit_unary_expr(&mut self, _expr: &Expr, operator: &Token, right: &Expr) -> Result<LoxValue, ControlFlow> {
+        let right_val = self.evaluate(right)?;
+        match operator.token_type {
+            TokenType::Minus => match right_val {
+                LoxValue::Number(n) => Ok(LoxValue::Number(-n)),
+                _ => Err(ControlFlow::Runtime(RuntimeError::new(operator, "Operand must be a number."))),
+            },
+            TokenType::Bang => Ok(LoxValue::Boolean(!right_val.is_truthy())),
+            _ => unreachable!(),
+        }
+    }
 }
 
-// Helper to convert from AST literal to runtime value
 impl From<&LiteralValue> for LoxValue {
     fn from(value: &LiteralValue) -> Self {
         match value {
