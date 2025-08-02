@@ -97,8 +97,35 @@ impl Interpreter {
 }
 
 impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
-    fn visit_class_stmt(&mut self, name: &Token, methods: &[Stmt]) -> Result<(), ControlFlow> {
+    fn visit_class_stmt(&mut self, name: &Token, superclass: &Option<Expr>, methods: &[Stmt]) -> Result<(), ControlFlow> {
+        let superclass_val = if let Some(sc_expr) = superclass {
+            let val = self.evaluate(sc_expr)?;
+            if let LoxValue::Callable(sc) = val {
+                if let Ok(class) = sc.downcast_rc::<LoxClass>() {
+                    Some(class)
+                } else {
+                    return Err(RuntimeError::new(name, "Superclass must be a class.").into());
+                }
+            } else {
+                return Err(RuntimeError::new(name, "Superclass must be a class.").into());
+            }
+        } else {
+            None
+        };
+
         self.environment.borrow_mut().define(name.lexeme.clone(), LoxValue::Nil);
+        
+        let mut prev_env = None;
+        if let Some(sc) = &superclass_val {
+            let new_env = Rc::new(RefCell::new(Environment::new_enclosed(&self.environment)));
+            let superclass_clone: Rc<LoxClass> = Rc::clone(sc);
+            let super_callable: Rc<dyn LoxCallable> = superclass_clone;
+            
+            new_env.borrow_mut().define("super".to_string(), LoxValue::Callable(super_callable));
+            prev_env = Some(self.environment.clone());
+            self.environment = new_env;
+        }
+
         let mut class_methods = HashMap::new();
         for method_stmt in methods {
             if let Stmt::Function { name: method_name, params, body } = method_stmt {
@@ -107,7 +134,12 @@ impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
                 class_methods.insert(method_name.lexeme.clone(), function);
             }
         }
-        let class = LoxValue::Callable(Rc::new(LoxClass::new(&name.lexeme, class_methods)));
+        
+        if let Some(enclosing) = prev_env {
+            self.environment = enclosing;
+        }
+
+        let class = LoxValue::Callable(Rc::new(LoxClass::new(&name.lexeme, superclass_val, class_methods)));
         self.environment.borrow_mut().assign(name, class)?;
         Ok(())
     }
@@ -169,6 +201,25 @@ impl StmtVisitor<Result<(), ControlFlow>> for Interpreter {
 }
 
 impl ExprVisitor<Result<LoxValue, ControlFlow>> for Interpreter {
+    fn visit_super_expr(&mut self, expr: &Expr, keyword: &Token, method: &Token) -> Result<LoxValue, ControlFlow> {
+        let distance = self.locals.get(&expr.id).unwrap();
+        let superclass_val = self.environment.borrow().get_at(*distance, "super").unwrap();
+        let this_instance_val = self.environment.borrow().get_at(*distance - 1, "this").unwrap();
+        
+        if let LoxValue::Callable(superclass_callable) = superclass_val {
+            if let Ok(superclass) = superclass_callable.downcast_rc::<LoxClass>() {
+                if let Some(method_fn) = superclass.find_method(&method.lexeme) {
+                    if let LoxValue::Instance(instance) = this_instance_val {
+                         return Ok(LoxValue::Callable(Rc::new(method_fn.bind(instance))));
+                    }
+                } else {
+                    return Err(RuntimeError::new(method, &format!("Undefined property '{}'.", method.lexeme)).into());
+                }
+            }
+        }
+        Err(RuntimeError::new(keyword, "Invalid 'super' usage.").into())
+    }
+
     fn visit_get_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token) -> Result<LoxValue, ControlFlow> {
         let object_val = self.evaluate(object)?;
         if let LoxValue::Instance(instance) = &object_val {

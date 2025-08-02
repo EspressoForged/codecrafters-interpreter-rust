@@ -24,6 +24,7 @@ enum FunctionType {
 enum ClassType {
     None,
     Class,
+    Subclass,
 }
 
 impl<'a> Resolver<'a> {
@@ -107,11 +108,24 @@ impl<'a> Resolver<'a> {
 }
 
 impl<'a> StmtVisitor<()> for Resolver<'a> {
-    fn visit_class_stmt(&mut self, name: &Token, methods: &[Stmt]) {
+    fn visit_class_stmt(&mut self, name: &Token, superclass: &Option<Expr>, methods: &[Stmt]) {
         let enclosing_class = self.current_class;
         self.current_class = ClassType::Class;
         self.declare(name);
         self.define(name);
+
+        if let Some(sc) = superclass {
+            if let ExprKind::Variable { name: sc_name } = &sc.kind {
+                if name.lexeme == sc_name.lexeme {
+                    self.errors.push(ResolveError::new(sc_name, "A class can't inherit from itself."));
+                }
+            }
+            self.current_class = ClassType::Subclass;
+            self.resolve_expr(sc);
+            self.begin_scope();
+            self.scopes.last_mut().unwrap().insert("super".to_string(), true);
+        }
+        
         self.begin_scope();
         self.scopes.last_mut().unwrap().insert("this".to_string(), true);
         for stmt in methods {
@@ -125,6 +139,11 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
             }
         }
         self.end_scope();
+        
+        if superclass.is_some() {
+            self.end_scope();
+        }
+        
         self.current_class = enclosing_class;
     }
 
@@ -185,6 +204,14 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
 }
 
 impl<'a> ExprVisitor<()> for Resolver<'a> {
+    fn visit_super_expr(&mut self, expr: &Expr, keyword: &Token, _method: &Token) {
+        match self.current_class {
+            ClassType::None => self.errors.push(ResolveError::new(keyword, "Can't use 'super' outside of a class.")),
+            ClassType::Class => self.errors.push(ResolveError::new(keyword, "Can't use 'super' in a class with no superclass.")),
+            ClassType::Subclass => self.resolve_local(expr, keyword),
+        }
+    }
+
     fn visit_this_expr(&mut self, expr: &Expr, keyword: &Token) {
         if self.current_class == ClassType::None {
             self.errors.push(ResolveError::new(keyword, "Can't use 'this' outside of a class."));

@@ -42,13 +42,21 @@ impl Parser {
 
     fn class_declaration(&mut self) -> Result<Stmt, ParseError> {
         let name = self.consume(TokenType::Identifier, "Expect class name.")?.clone();
+        
+        let superclass = if self.match_types(&[TokenType::Less]) {
+            self.consume(TokenType::Identifier, "Expect superclass name.")?;
+            Some(Expr::new(ExprKind::Variable { name: self.previous().clone() }))
+        } else {
+            None
+        };
+
         self.consume(TokenType::LeftBrace, "Expect '{' before class body.")?;
         let mut methods = Vec::new();
         while !self.check(TokenType::RightBrace) && !self.is_at_end() {
             methods.push(self.function("method")?);
         }
         self.consume(TokenType::RightBrace, "Expect '}' after class body.")?;
-        Ok(Stmt::Class { name, methods })
+        Ok(Stmt::Class { name, superclass, methods })
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
@@ -276,6 +284,12 @@ impl Parser {
         if self.match_types(&[TokenType::True]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Boolean(true) })); }
         if self.match_types(&[TokenType::Nil]) { return Ok(Expr::new(ExprKind::Literal { value: LiteralValue::Null })); }
         if self.match_types(&[TokenType::Number, TokenType::String]) { return Ok(Expr::new(ExprKind::Literal { value: self.previous().literal.clone() })); }
+        if self.match_types(&[TokenType::Super]) {
+            let keyword = self.previous().clone();
+            self.consume(TokenType::Dot, "Expect '.' after 'super'.")?;
+            let method = self.consume(TokenType::Identifier, "Expect superclass method name.")?.clone();
+            return Ok(Expr::new(ExprKind::Super { keyword, method }));
+        }
         if self.match_types(&[TokenType::This]) { return Ok(Expr::new(ExprKind::This { keyword: self.previous().clone() })); }
         if self.match_types(&[TokenType::Identifier]) { return Ok(Expr::new(ExprKind::Variable { name: self.previous().clone() })); }
         if self.match_types(&[TokenType::LeftParen]) {

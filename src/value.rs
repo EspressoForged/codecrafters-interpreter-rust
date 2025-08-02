@@ -8,11 +8,23 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::any::Any;
 
 pub trait LoxCallable: fmt::Debug {
     fn arity(&self) -> usize;
     fn call(&self, interpreter: &mut Interpreter, arguments: Vec<LoxValue>) -> Result<LoxValue, ControlFlow>;
     fn to_string(&self) -> String;
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl dyn LoxCallable {
+    pub fn downcast_rc<T: 'static>(self: Rc<Self>) -> Result<Rc<T>, Rc<dyn LoxCallable>> {
+        if <dyn Any>::is::<T>(self.as_any()) {
+            Ok(unsafe { Rc::from_raw(Rc::into_raw(self) as *const T) })
+        } else {
+            Err(self)
+        }
+    }
 }
 
 impl fmt::Display for dyn LoxCallable {
@@ -71,16 +83,23 @@ impl fmt::Display for LoxValue {
 #[derive(Debug, Clone)]
 pub struct LoxClass {
     pub name: String,
+    superclass: Option<Rc<LoxClass>>,
     methods: HashMap<String, LoxFunction>,
 }
 
 impl LoxClass {
-    pub fn new(name: &str, methods: HashMap<String, LoxFunction>) -> Self {
-        LoxClass { name: name.to_string(), methods }
+    pub fn new(name: &str, superclass: Option<Rc<LoxClass>>, methods: HashMap<String, LoxFunction>) -> Self {
+        LoxClass { name: name.to_string(), superclass, methods }
     }
     
     pub fn find_method(&self, name: &str) -> Option<LoxFunction> {
-        self.methods.get(name).cloned()
+        if let Some(method) = self.methods.get(name) {
+            return Some(method.clone());
+        }
+        if let Some(superclass) = &self.superclass {
+            return superclass.find_method(name);
+        }
+        None
     }
 }
 
@@ -100,6 +119,7 @@ impl LoxCallable for LoxClass {
         Ok(LoxValue::Instance(instance))
     }
     fn to_string(&self) -> String { self.name.clone() }
+    fn as_any(&self) -> &dyn Any { self }
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +205,7 @@ impl LoxCallable for LoxFunction {
         }
     }
     fn to_string(&self) -> String { format!("<fn {}>", self.name.lexeme) }
+    fn as_any(&self) -> &dyn Any { self }
 }
 
 #[derive(Debug)]
@@ -196,7 +217,6 @@ impl LoxCallable for NativeClock {
         let since_the_epoch = start.duration_since(UNIX_EPOCH).expect("Time went backwards");
         Ok(LoxValue::Number(since_the_epoch.as_secs_f64()))
     }
-    fn to_string(&self) -> String {
-        "<native fn>".to_string()
-    }
+    fn to_string(&self) -> String { "<native fn>".to_string() }
+    fn as_any(&self) -> &dyn Any { self }
 }

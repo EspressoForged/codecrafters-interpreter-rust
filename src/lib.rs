@@ -58,6 +58,9 @@ impl ExprVisitor<Result<String, Infallible>> for AstPrinter {
     fn visit_set_expr(&mut self, _expr: &Expr, object: &Expr, name: &Token, value: &Expr) -> Result<String, Infallible> {
         Ok(format!("(= (. {} {}) {})", self.evaluate(object), name.lexeme, self.evaluate(value)))
     }
+    fn visit_super_expr(&mut self, _expr: &Expr, _keyword: &Token, method: &Token) -> Result<String, Infallible> {
+        Ok(format!("(super {})", method.lexeme))
+    }
     fn visit_this_expr(&mut self, _expr: &Expr, _keyword: &Token) -> Result<String, Infallible> {
         Ok("this".to_string())
     }
