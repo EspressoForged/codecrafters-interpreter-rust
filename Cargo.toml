@@ -6,6 +6,14 @@ edition = "2021"
 rust-version = "1.80"
 
 [dependencies]
-anyhow = "1.0.68"                                # error handling
-bytes = "1.3.0"                                  # helps manage buffers
-thiserror = "1.0.38"                             # error handling
+# For flexible, user-friendly error handling, especially in main.rs.
+anyhow = "1.0"
+
+# For defining our specific, structured error types (LexicalError, ParseError, RuntimeError).
+thiserror = "1.0"
+
+# For robust and declarative command-line argument parsing.
+clap = { version = "4.5", features = ["derive"] }
+
+# For creating perfect hash functions at compile time, used for efficient keyword lookup.
+phf = { version = "0.11", features = ["macros"] }
