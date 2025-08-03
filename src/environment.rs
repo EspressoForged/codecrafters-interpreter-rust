@@ -36,20 +36,28 @@ impl Environment {
             None
         }
     }
-    
-    pub fn assign_at(&mut self, distance: usize, name: &Token, value: LoxValue) -> Result<(), RuntimeError> {
+
+    pub fn assign_at(
+        &mut self,
+        distance: usize,
+        name: &Token,
+        value: LoxValue,
+    ) -> Result<(), RuntimeError> {
         if distance == 0 {
             if self.values.contains_key(&name.lexeme) {
-                 self.values.insert(name.lexeme.clone(), value);
-                 return Ok(());
+                self.values.insert(name.lexeme.clone(), value);
+                return Ok(());
             }
         } else if let Some(enclosing) = &self.enclosing {
             return enclosing.borrow_mut().assign_at(distance - 1, name, value);
         }
-        
+
         // This should technically be an internal error if the resolver works correctly,
         // but we keep it for robustness.
-        Err(RuntimeError::new(name, &format!("Undefined variable '{}'.", name.lexeme)))
+        Err(RuntimeError::new(
+            name,
+            &format!("Undefined variable '{}'.", name.lexeme),
+        ))
     }
 
     pub fn get(&self, name: &Token) -> Result<LoxValue, RuntimeError> {
@@ -59,7 +67,10 @@ impl Environment {
         if let Some(enclosing) = &self.enclosing {
             return enclosing.borrow().get(name);
         }
-        Err(RuntimeError::new(name, &format!("Undefined variable '{}'.", name.lexeme)))
+        Err(RuntimeError::new(
+            name,
+            &format!("Undefined variable '{}'.", name.lexeme),
+        ))
     }
 
     pub fn assign(&mut self, name: &Token, value: LoxValue) -> Result<(), RuntimeError> {
@@ -70,6 +81,9 @@ impl Environment {
         if let Some(enclosing) = &self.enclosing {
             return enclosing.borrow_mut().assign(name, value);
         }
-        Err(RuntimeError::new(name, &format!("Undefined variable '{}'.", name.lexeme)))
+        Err(RuntimeError::new(
+            name,
+            &format!("Undefined variable '{}'.", name.lexeme),
+        ))
     }
 }

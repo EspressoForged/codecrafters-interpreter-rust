@@ -1,7 +1,7 @@
-use crate::ast::{Expr, ExprKind, Stmt, Visitor as ExprVisitor, StmtVisitor};
+use crate::ast::{Expr, ExprKind, Stmt, StmtVisitor, Visitor as ExprVisitor};
 use crate::error::ResolveError;
 use crate::interpreter::Interpreter;
-use crate::token::{Token, TokenType};
+use crate::token::Token;
 use std::collections::HashMap;
 
 pub struct Resolver<'a> {
@@ -68,7 +68,10 @@ impl<'a> Resolver<'a> {
     fn declare(&mut self, name: &Token) {
         if let Some(scope) = self.scopes.last_mut() {
             if scope.contains_key(&name.lexeme) {
-                self.errors.push(ResolveError::new(name, "Already a variable with this name in this scope."));
+                self.errors.push(ResolveError::new(
+                    name,
+                    "Already a variable with this name in this scope.",
+                ));
             }
             scope.insert(name.lexeme.clone(), false);
         }
@@ -117,19 +120,33 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
         if let Some(sc) = superclass {
             if let ExprKind::Variable { name: sc_name } = &sc.kind {
                 if name.lexeme == sc_name.lexeme {
-                    self.errors.push(ResolveError::new(sc_name, "A class can't inherit from itself."));
+                    self.errors.push(ResolveError::new(
+                        sc_name,
+                        "A class can't inherit from itself.",
+                    ));
                 }
             }
             self.current_class = ClassType::Subclass;
             self.resolve_expr(sc);
             self.begin_scope();
-            self.scopes.last_mut().unwrap().insert("super".to_string(), true);
+            self.scopes
+                .last_mut()
+                .unwrap()
+                .insert("super".to_string(), true);
         }
-        
+
         self.begin_scope();
-        self.scopes.last_mut().unwrap().insert("this".to_string(), true);
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert("this".to_string(), true);
         for stmt in methods {
-            if let Stmt::Function { name: method_name, params, body } = stmt {
+            if let Stmt::Function {
+                name: method_name,
+                params,
+                body,
+            } = stmt
+            {
                 let declaration = if method_name.lexeme == "init" {
                     FunctionType::Initializer
                 } else {
@@ -139,11 +156,11 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
             }
         }
         self.end_scope();
-        
+
         if superclass.is_some() {
             self.end_scope();
         }
-        
+
         self.current_class = enclosing_class;
     }
 
@@ -173,7 +190,12 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
         self.resolve_expr(expression);
     }
 
-    fn visit_if_stmt(&mut self, condition: &Expr, then_branch: &Stmt, else_branch: &Option<Box<Stmt>>) {
+    fn visit_if_stmt(
+        &mut self,
+        condition: &Expr,
+        then_branch: &Stmt,
+        else_branch: &Option<Box<Stmt>>,
+    ) {
         self.resolve_expr(condition);
         self.resolve_stmt(then_branch);
         if let Some(else_b) = else_branch {
@@ -187,10 +209,16 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
 
     fn visit_return_stmt(&mut self, keyword: &Token, value: &Option<Expr>) {
         if self.current_function == FunctionType::None {
-            self.errors.push(ResolveError::new(keyword, "Can't return from top-level code."));
+            self.errors.push(ResolveError::new(
+                keyword,
+                "Can't return from top-level code.",
+            ));
         }
         if value.is_some() && self.current_function == FunctionType::Initializer {
-            self.errors.push(ResolveError::new(keyword, "Can't return a value from an initializer."));
+            self.errors.push(ResolveError::new(
+                keyword,
+                "Can't return a value from an initializer.",
+            ));
         }
         if let Some(val) = value {
             self.resolve_expr(val);
@@ -206,15 +234,24 @@ impl<'a> StmtVisitor<()> for Resolver<'a> {
 impl<'a> ExprVisitor<()> for Resolver<'a> {
     fn visit_super_expr(&mut self, expr: &Expr, keyword: &Token, _method: &Token) {
         match self.current_class {
-            ClassType::None => self.errors.push(ResolveError::new(keyword, "Can't use 'super' outside of a class.")),
-            ClassType::Class => self.errors.push(ResolveError::new(keyword, "Can't use 'super' in a class with no superclass.")),
+            ClassType::None => self.errors.push(ResolveError::new(
+                keyword,
+                "Can't use 'super' outside of a class.",
+            )),
+            ClassType::Class => self.errors.push(ResolveError::new(
+                keyword,
+                "Can't use 'super' in a class with no superclass.",
+            )),
             ClassType::Subclass => self.resolve_local(expr, keyword),
         }
     }
 
     fn visit_this_expr(&mut self, expr: &Expr, keyword: &Token) {
         if self.current_class == ClassType::None {
-            self.errors.push(ResolveError::new(keyword, "Can't use 'this' outside of a class."));
+            self.errors.push(ResolveError::new(
+                keyword,
+                "Can't use 'this' outside of a class.",
+            ));
             return;
         }
         self.resolve_local(expr, keyword);
@@ -224,7 +261,10 @@ impl<'a> ExprVisitor<()> for Resolver<'a> {
         if let Some(scope) = self.scopes.last() {
             if let Some(defined) = scope.get(&name.lexeme) {
                 if !*defined {
-                    self.errors.push(ResolveError::new(name, "Can't read local variable in its own initializer."));
+                    self.errors.push(ResolveError::new(
+                        name,
+                        "Can't read local variable in its own initializer.",
+                    ));
                 }
             }
         }
@@ -235,12 +275,12 @@ impl<'a> ExprVisitor<()> for Resolver<'a> {
         self.resolve_expr(value);
         self.resolve_local(expr, name);
     }
-    
+
     fn visit_binary_expr(&mut self, _expr: &Expr, left: &Expr, _operator: &Token, right: &Expr) {
         self.resolve_expr(left);
         self.resolve_expr(right);
     }
-    
+
     fn visit_call_expr(&mut self, _expr: &Expr, callee: &Expr, _paren: &Token, arguments: &[Expr]) {
         self.resolve_expr(callee);
         for arg in arguments {
@@ -267,7 +307,7 @@ impl<'a> ExprVisitor<()> for Resolver<'a> {
         self.resolve_expr(value);
         self.resolve_expr(object);
     }
-    
+
     fn visit_unary_expr(&mut self, _expr: &Expr, _operator: &Token, right: &Expr) {
         self.resolve_expr(right);
     }

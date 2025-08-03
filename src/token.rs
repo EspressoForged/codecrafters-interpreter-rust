@@ -3,21 +3,50 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TokenType {
     // Single-character tokens.
-    LeftParen, RightParen, LeftBrace, RightBrace,
-    Comma, Dot, Minus, Plus, Semicolon, Slash, Star,
+    LeftParen,
+    RightParen,
+    LeftBrace,
+    RightBrace,
+    Comma,
+    Dot,
+    Minus,
+    Plus,
+    Semicolon,
+    Slash,
+    Star,
 
     // One or two character tokens.
-    Bang, BangEqual,
-    Equal, EqualEqual,
-    Greater, GreaterEqual,
-    Less, LessEqual,
+    Bang,
+    BangEqual,
+    Equal,
+    EqualEqual,
+    Greater,
+    GreaterEqual,
+    Less,
+    LessEqual,
 
     // Literals.
-    Identifier, String, Number,
+    Identifier,
+    String,
+    Number,
 
     // Keywords.
-    And, Class, Else, False, For, Fun, If, Nil, Or,
-    Print, Return, Super, This, True, Var, While,
+    And,
+    Class,
+    Else,
+    False,
+    For,
+    Fun,
+    If,
+    Nil,
+    Or,
+    Print,
+    Return,
+    Super,
+    This,
+    True,
+    Var,
+    While,
 
     Eof,
 }
@@ -65,7 +94,7 @@ impl fmt::Display for TokenType {
             TokenType::While => "WHILE",
             TokenType::Eof => "EOF",
         };
-        write!(f, "{}", s)
+        write!(f, "{s}")
     }
 }
 
@@ -80,15 +109,15 @@ pub enum LiteralValue {
 impl fmt::Display for LiteralValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LiteralValue::String(s) => write!(f, "{}", s),
+            LiteralValue::String(s) => write!(f, "{s}"),
             LiteralValue::Number(n) => {
                 if n.fract() == 0.0 {
-                    write!(f, "{:.1}", n)
+                    write!(f, "{n:.1}")
                 } else {
-                    write!(f, "{}", n)
+                    write!(f, "{n}")
                 }
             }
-            LiteralValue::Boolean(b) => write!(f, "{}", b),
+            LiteralValue::Boolean(b) => write!(f, "{b}"),
             LiteralValue::Null => write!(f, "null"),
         }
     }

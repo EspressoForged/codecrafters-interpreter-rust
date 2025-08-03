@@ -44,7 +44,6 @@ fn main() -> Result<()> {
 
     // The main logic for handling each command.
     // The `runner` methods will handle the core logic and printing.
-    // They will return boolean flags indicating if an error occurred.
     match cli.command {
         Command::Tokenize { file } => {
             let source = fs::read_to_string(file)?;

@@ -24,7 +24,11 @@ impl ParseError {
         } else {
             token.lexeme.clone()
         };
-        ParseError { line: token.line, lexeme, message: message.to_string() }
+        ParseError {
+            line: token.line,
+            lexeme,
+            message: message.to_string(),
+        }
     }
 }
 
@@ -43,10 +47,13 @@ impl ResolveError {
         } else {
             token.lexeme.clone()
         };
-        ResolveError { line: token.line, lexeme, message: message.to_string() }
+        ResolveError {
+            line: token.line,
+            lexeme,
+            message: message.to_string(),
+        }
     }
 }
-
 
 #[derive(Debug, Error)]
 #[error("{message}\n[line {line}]")]
@@ -57,6 +64,9 @@ pub struct RuntimeError {
 
 impl RuntimeError {
     pub fn new(token: &Token, message: &str) -> Self {
-        RuntimeError { message: message.to_string(), line: token.line }
+        RuntimeError {
+            message: message.to_string(),
+            line: token.line,
+        }
     }
 }

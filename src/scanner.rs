@@ -77,19 +77,35 @@ impl<'a> Scanner<'a> {
             b'*' => self.add_token(TokenType::Star),
 
             b'!' => {
-                let token = if self.match_char(b'=') { TokenType::BangEqual } else { TokenType::Bang };
+                let token = if self.match_char(b'=') {
+                    TokenType::BangEqual
+                } else {
+                    TokenType::Bang
+                };
                 self.add_token(token);
             }
             b'=' => {
-                let token = if self.match_char(b'=') { TokenType::EqualEqual } else { TokenType::Equal };
+                let token = if self.match_char(b'=') {
+                    TokenType::EqualEqual
+                } else {
+                    TokenType::Equal
+                };
                 self.add_token(token);
             }
             b'<' => {
-                let token = if self.match_char(b'=') { TokenType::LessEqual } else { TokenType::Less };
+                let token = if self.match_char(b'=') {
+                    TokenType::LessEqual
+                } else {
+                    TokenType::Less
+                };
                 self.add_token(token);
             }
             b'>' => {
-                let token = if self.match_char(b'=') { TokenType::GreaterEqual } else { TokenType::Greater };
+                let token = if self.match_char(b'=') {
+                    TokenType::GreaterEqual
+                } else {
+                    TokenType::Greater
+                };
                 self.add_token(token);
             }
 
@@ -130,7 +146,7 @@ impl<'a> Scanner<'a> {
         let token_type = KEYWORDS.get(text).cloned().unwrap_or(TokenType::Identifier);
         self.add_token(token_type);
     }
-    
+
     fn number(&mut self) {
         while self.peek().is_ascii_digit() {
             self.advance();
@@ -162,7 +178,8 @@ impl<'a> Scanner<'a> {
         }
 
         if self.is_at_end() {
-            self.errors.push(LexicalError::UnterminatedString { line: self.line });
+            self.errors
+                .push(LexicalError::UnterminatedString { line: self.line });
             return;
         }
 
